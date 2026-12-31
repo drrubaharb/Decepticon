@@ -141,7 +141,12 @@ BIN="$(scripts/dev-rust.sh --print-target-dir)/debug/quantum_checkpoint_backup"
 The first store is the stopped Quantum database, typically
 `decepticon_quantum`. `backup` writes a new snapshot directory with
 `manifest.json` and a custom-format `decepticon_quantum.dump` of that one
-database. It refuses an existing destination and refuses a live writer when
+database. Use a trusted, private parent directory with a UTF-8 path.
+The backup is built in an owner-only directory and published without
+replacing an existing destination, even if it appears during the dump.
+An interrupted backup can leave a private `.quantum-checkpoint-backup-*`
+directory. Preserve it separately and retry in a fresh directory. Do not
+use partial files for recovery. Backup also refuses a live writer when
 `pg_stat_activity` shows another client session.
 
 `inspect` checks the manifest and the stored dump digest. Its summary omits
@@ -157,7 +162,14 @@ file hashes.
 `restore` loads the dump into an empty database named by `TARGET_URI`. Create
 that database first. Restore refuses a target that already has tables, and
 refuses a target that has another client session. It never drops the source
-database and never runs `pg_restore --clean`. On success it prints the target
+database and never runs `pg_restore --clean`. The dump runs in one transaction.
+If a SQL statement fails during `pg_restore`, PostgreSQL rolls back the
+changes from that transaction. Check the target before retrying. The separate
+content check runs after commit, so a failed content check can leave a
+populated database. Keep that database for diagnosis and use a new empty
+target for a retry.
+
+On success it prints the target
 database name and that session checkpoints were restored from the named
 snapshot. It also prints that LangGraph `langgraph_data`, WorkStore, leftover
 volumes, workspace files, and live runtime state were not restored.
